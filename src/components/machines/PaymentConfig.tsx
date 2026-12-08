@@ -9,7 +9,7 @@ export function PaymentFields() {
   return (
     <>
       <Form.Item name="methods" label="Phương thức chấp nhận">
-        <Checkbox.Group options={options(methods)} />
+        <Checkbox.Group options={options({ ...methods, BANK_CARD: 'Thẻ ngân hàng (Visa)' })} />
       </Form.Item>
       <div className="form-grid">
         <TerminalField />

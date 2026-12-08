@@ -4,8 +4,8 @@ export default function MachineCreatePage() {
   return (
     <>
       <PageHeader
-        title="Thêm máy bán hàng"
-        description="Khai báo điểm đặt máy, bố trí kệ và phương thức thanh toán."
+        title="Lắp đặt máy mới"
+        description="Thiết lập và tự kiểm tra cấu hình máy bán hàng qua 7 bước."
       />
       <MachineWizard />
     </>

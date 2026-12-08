@@ -4,6 +4,7 @@ import { find, requireRule } from '../utils/validation'
 import { addAlert } from './alertService'
 import { recordSale } from './inventoryService'
 import type { Context } from './mockDb'
+import { getTcnState } from './tcnService'
 import { checkCard, recordWallet } from './walletService'
 function refund(db: Db, ctx: Context, order: Order, reason: string) {
   const entry: Refund = {
@@ -51,6 +52,7 @@ export function simulatePurchase(db: Db, ctx: Context, input: PurchaseInput) {
   )
   const machine = find(db.machines, input.machineId, 'máy')
   requireRule(machine.active && machine.status === 'ONLINE', 'MACHINE_OFFLINE', 'Máy chưa sẵn sàng bán hàng.')
+  requireRule(getTcnState(machine).running, 'TCN_PAUSED', 'Ứng dụng bán hàng của máy đã thoát.')
   requireRule(machine.methods.includes(input.method), 'METHOD_DISABLED', 'Phương thức thanh toán đã tắt.')
   requireRule(machine.reader === 'OK' || input.method === 'QR', 'READER_ERROR', 'Đầu đọc thẻ đang báo lỗi.')
   const slot = find(db.slots, input.slotId, 'ô hàng')

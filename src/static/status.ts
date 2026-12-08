@@ -1,8 +1,12 @@
-import type { PaymentMethod, MachineStatus } from '../types/machine'
+import type { PaymentMethod, MachineStatus, TcnConfig } from '../types/machine'
 export const machineStatus: Record<MachineStatus, string> = {
   ONLINE: 'Trực tuyến',
   OFFLINE: 'Ngoại tuyến',
   MAINTENANCE: 'Bảo trì',
+}
+export const tcnBoardLabels: Record<TcnConfig['board'], string> = {
+  TCN_RED: 'TCN mạch đỏ',
+  TCN_GREEN: 'TCN mạch xanh',
 }
 export const methods: Record<PaymentMethod, string> = {
   INTERNAL_CARD: 'Thẻ nội bộ',

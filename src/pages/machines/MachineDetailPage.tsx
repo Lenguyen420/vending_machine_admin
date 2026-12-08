@@ -9,6 +9,7 @@ import { MachineOverview } from '../../components/machines/MachineOverview'
 import { ShelfGrid, ShelfLegend } from '../../components/machines/ShelfGrid'
 import { SlotForm } from '../../components/machines/SlotForm'
 import { PaymentConfig } from '../../components/machines/PaymentConfig'
+import { TcnPanel } from '../../components/machines/TcnPanel'
 import { OrderTable } from '../../components/transactions/OrderTable'
 import { StockMovementTable } from '../../components/inventory/StockMovementTable'
 import { AlertTable } from '../../components/maintenance/AlertTable'
@@ -40,6 +41,7 @@ export default function MachineDetailPage() {
     )
   const items = [
     { key: 'overview', label: 'Tổng quan', children: <MachineOverview machine={machine} /> },
+    { key: 'tcn', label: 'Điều khiển TCN', children: <TcnPanel key={machine.id} machine={machine} onTab={changeTab} /> },
     {
       key: 'shelves',
       label: 'Kệ sản phẩm',

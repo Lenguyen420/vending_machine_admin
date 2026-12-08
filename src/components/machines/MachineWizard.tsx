@@ -1,13 +1,16 @@
 import { useState } from 'react'
-import { Alert, Button, Form, InputNumber, Select, Steps } from 'antd'
+import { Alert, Button, Form, Input, InputNumber, Progress, Select, Steps } from 'antd'
 import { useNavigate } from 'react-router-dom'
-import type { Machine, MachineInput, ShelfInput } from '../../types/machine'
+import type { Machine, MachineInput, ShelfInput, TcnClock, TcnNetwork } from '../../types/machine'
 import { useAppStore } from '../../stores/useAppStore'
 import { machineSlots } from '../../stores/selectors'
 import { shelfLabel, slotCode } from '../../services/machineService'
+import { defaultTcnPin, defaultTcnState } from '../../services/tcnService'
+import { key } from '../../utils/validation'
 import { useAction } from '../common/ConfirmDialog'
 import { MachineForm } from './MachineForm'
 import { PaymentFields } from './PaymentConfig'
+import { TcnClockFields, TcnNetworkFields } from './TcnSettingsFields'
 import { methods } from '../../static/status'
 const blankSlot = () => ({ capacity: 10, productId: null })
 const blankShelf = () => ({ slots: Array.from({ length: 4 }, blankSlot) })
@@ -22,14 +25,37 @@ const emptyMachine: MachineInput = {
   terminal: '',
   reader: 'OK',
 }
+const commonSteps = {
+  info: { key: 'info', title: 'Thông tin máy' },
+  shelves: { key: 'shelves', title: 'Cấu hình kệ' },
+  payment: { key: 'payment', title: 'Thanh toán' },
+} as const
+const installationSteps = [
+  { key: 'password', title: 'Thay đổi mật khẩu' },
+  commonSteps.info,
+  commonSteps.shelves,
+  { key: 'network', title: 'Cài kết nối mạng' },
+  { key: 'clock', title: 'Cài đặt thời gian' },
+  commonSteps.payment,
+  { key: 'review', title: 'Tự kiểm tra & lưu' },
+] as const
+const editSteps = [
+  commonSteps.info,
+  commonSteps.shelves,
+  commonSteps.payment,
+  { key: 'review', title: 'Kiểm tra & lưu' },
+] as const
 export function MachineWizard({ machine }: { machine?: Machine }) {
   const db = useAppStore((s) => s.db)
-  const store = useAppStore
   const navigate = useNavigate()
   const { report } = useAction()
   const [step, setStep] = useState(0)
   const [tested, setTested] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [draft, setDraft] = useState<MachineInput>(machine ?? emptyMachine)
+  const [password, setPassword] = useState('')
+  const [network, setNetwork] = useState(() => defaultTcnState().network)
+  const [clock, setClock] = useState(() => defaultTcnState().clock)
   const [error, setError] = useState('')
   const [shelves, setShelves] = useState<ShelfInput[]>(() => {
     if (!machine) return Array.from({ length: 3 }, blankShelf)
@@ -44,7 +70,8 @@ export function MachineWizard({ machine }: { machine?: Machine }) {
           .map(({ capacity, productId }) => ({ capacity, productId })),
       }))
   })
-  const steps = ['Thông tin máy', 'Cấu hình kệ', 'Thanh toán', 'Kiểm tra & lưu']
+  const steps = machine ? editSteps : installationSteps
+  const current = steps[step]
   const go = (next: number) => {
     setError('')
     setTested(false)
@@ -57,14 +84,9 @@ export function MachineWizard({ machine }: { machine?: Machine }) {
   const advance = (values: Partial<MachineInput>) => {
     const next = { ...draft, ...values }
     if (
-      step === 0 &&
+      current.key === 'info' &&
       db.machines.some(
-        (m) =>
-          m.id !== machine?.id &&
-          [
-            m.code.trim().toLowerCase() === next.code.trim().toLowerCase(),
-            m.serial.trim().toLowerCase() === next.serial.trim().toLowerCase(),
-          ].some(Boolean),
+        (m) => m.id !== machine?.id && (key(m.code) === key(next.code) || key(m.serial) === key(next.serial)),
       )
     ) {
       setError('Mã máy hoặc số serial đã tồn tại.')
@@ -73,31 +95,132 @@ export function MachineWizard({ machine }: { machine?: Machine }) {
     setDraft(next)
     go(step + 1)
   }
-  const save = () => {
-    const actions = store.getState()
-    const result = machine
-      ? actions.updateMachine(machine.id, draft, shelves)
-      : actions.createMachine(draft, shelves)
-    const saved = report(result, machine ? 'Đã cập nhật máy' : 'Đã tạo máy')
-    if (saved) navigate('/machines/' + saved.id)
-    else if (!result.ok) setError(result.message)
+  const save = async () => {
+    setError('')
+    setSaving(true)
+    try {
+      const actions = useAppStore.getState()
+      const result = machine
+        ? actions.updateMachine(machine.id, draft, shelves)
+        : await actions.installTcnMachine(draft, shelves, { password, network, clock })
+      const saved = report(result, machine ? 'Đã cập nhật máy' : 'Đã lắp đặt máy')
+      if (saved) navigate('/machines/' + saved.id)
+      else if (!result.ok) setError(result.message)
+    } finally {
+      setSaving(false)
+    }
   }
+  const navigation = (
+    <div className="form-submit">
+      {step > 0 && <Button onClick={() => go(step - 1)}>Quay lại</Button>}
+      <Button type="primary" htmlType="submit">
+        Tiếp tục
+      </Button>
+    </div>
+  )
   return (
     <section className="panel panel-pad page-stack">
-      <Steps current={step} size="small" items={steps.map((title) => ({ title }))} />
+      {machine ? (
+        <Steps current={step} size="small" items={[...steps]} />
+      ) : (
+        <div>
+          <p className="muted">
+            Bước {step + 1}/{steps.length}
+          </p>
+          <h2>{current.title}</h2>
+          <Progress
+            aria-label="Tiến độ lắp đặt"
+            steps={steps.length}
+            percent={(step / steps.length) * 100}
+            showInfo={false}
+          />
+        </div>
+      )}
       {error && <Alert type="error" showIcon title={error} />}
-      {(step === 0 || step === 2) && (
-        <Form key={step} layout="vertical" initialValues={draft} onFinish={advance}>
-          {step === 0 ? <MachineForm /> : <PaymentFields />}
-          <div className="form-submit">
-            {step > 0 && <Button onClick={() => go(step - 1)}>Quay lại</Button>}
-            <Button type="primary" htmlType="submit">
-              Tiếp tục
-            </Button>
+      {current.key === 'password' && (
+        <Form<{ password: string; confirmPassword: string }>
+          key={current.key}
+          layout="vertical"
+          initialValues={{ password, confirmPassword: password }}
+          onFinish={(values) => {
+            setPassword(values.password)
+            go(step + 1)
+          }}
+        >
+          <div className="form-grid">
+            <Form.Item
+              name="password"
+              label="Mật khẩu menu kỹ thuật"
+              rules={[
+                { required: true, pattern: /^\d{8}$/, message: 'Nhập mật khẩu gồm 8 chữ số.' },
+                {
+                  validator: (_, value: string | undefined) =>
+                    value === defaultTcnPin
+                      ? Promise.reject(new Error('Chọn mật khẩu khác mật khẩu mặc định.'))
+                      : Promise.resolve(),
+                },
+              ]}
+            >
+              <Input.Password autoComplete="new-password" inputMode="numeric" maxLength={8} />
+            </Form.Item>
+            <Form.Item
+              name="confirmPassword"
+              label="Nhập lại mật khẩu"
+              dependencies={['password']}
+              rules={[
+                ({ getFieldValue }) => ({
+                  validator: (_, value) =>
+                    value && value === getFieldValue('password')
+                      ? Promise.resolve()
+                      : Promise.reject(new Error('Mật khẩu nhập lại phải trùng khớp.')),
+                }),
+              ]}
+            >
+              <Input.Password autoComplete="new-password" inputMode="numeric" maxLength={8} />
+            </Form.Item>
           </div>
+          {navigation}
         </Form>
       )}
-      {step === 1 && (
+      {(current.key === 'info' || current.key === 'payment') && (
+        <Form key={current.key} layout="vertical" initialValues={draft} onFinish={advance}>
+          {current.key === 'info' ? <MachineForm /> : <PaymentFields />}
+          {navigation}
+        </Form>
+      )}
+      {current.key === 'network' && (
+        <Form<TcnNetwork>
+          key={current.key}
+          layout="vertical"
+          initialValues={network}
+          onFinish={(values) => {
+            setNetwork({
+              ...values,
+              ip: values.mode === 'STATIC' ? values.ip.trim() : '',
+              server: values.server?.trim() ?? '',
+            })
+            go(step + 1)
+          }}
+        >
+          <TcnNetworkFields />
+          {navigation}
+        </Form>
+      )}
+      {current.key === 'clock' && (
+        <Form<TcnClock>
+          key={current.key}
+          layout="vertical"
+          initialValues={clock}
+          onFinish={(values) => {
+            setClock(values)
+            go(step + 1)
+          }}
+        >
+          <TcnClockFields />
+          {navigation}
+        </Form>
+      )}
+      {current.key === 'shelves' && (
         <div>
           <label>
             Số tầng{' '}
@@ -182,14 +305,14 @@ export function MachineWizard({ machine }: { machine?: Machine }) {
             </section>
           ))}
           <div className="form-submit">
-            <Button onClick={() => go(0)}>Quay lại</Button>
-            <Button type="primary" onClick={() => go(2)}>
+            <Button onClick={() => go(step - 1)}>Quay lại</Button>
+            <Button type="primary" onClick={() => go(step + 1)}>
               Tiếp tục
             </Button>
           </div>
         </div>
       )}
-      {step === 3 && (
+      {current.key === 'review' && (
         <div>
           <dl className="detail-list">
             {Object.entries({
@@ -202,6 +325,12 @@ export function MachineWizard({ machine }: { machine?: Machine }) {
               'Số tầng': shelves.length,
               'Số ô': shelves.reduce((n, s) => n + s.slots.length, 0),
               'Thanh toán': draft.methods.map((m) => methods[m]).join(', ') || 'Chưa bật',
+              ...(!machine && {
+                'Kết nối mạng': network.mode === 'STATIC' ? network.ip : 'Tự động (DHCP)',
+                'Máy chủ': network.server || 'Chưa cấu hình',
+                'Múi giờ': clock.timeZone,
+                'Điều chỉnh đồng hồ': (clock.offsetMs / 60_000).toLocaleString('vi-VN') + ' phút',
+              }),
             }).map(([label, value]) => (
               <div key={label}>
                 <dt>{label}</dt>
@@ -209,7 +338,7 @@ export function MachineWizard({ machine }: { machine?: Machine }) {
               </div>
             ))}
           </dl>
-          {tested && (
+          {tested && machine && (
             <div className="flow-note">
               <Alert
                 showIcon
@@ -223,11 +352,33 @@ export function MachineWizard({ machine }: { machine?: Machine }) {
               />
             </div>
           )}
+          {tested && !machine && (
+            <div className="flow-note">
+              <Alert
+                showIcon
+                type={draft.reader === 'ERROR' || !network.server ? 'warning' : 'success'}
+                title="Đã tự kiểm tra cấu hình mô phỏng"
+                description={
+                  <ul>
+                    <li>{network.server ? 'Địa chỉ máy chủ hợp lệ.' : 'Chưa cấu hình địa chỉ máy chủ.'}</li>
+                    <li>
+                      {draft.reader === 'OK' ? 'Đầu đọc thẻ sẵn sàng.' : 'Đầu đọc thẻ đang báo lỗi mô phỏng.'}
+                    </li>
+                    <li>{shelves.length} tầng đã được cấu hình.</li>
+                  </ul>
+                }
+              />
+            </div>
+          )}
           <div className="form-submit">
-            <Button onClick={() => go(2)}>Quay lại</Button>
-            <Button onClick={() => setTested(true)}>Kiểm tra kết nối</Button>
-            <Button type="primary" onClick={save} disabled={!tested}>
-              {machine ? 'Lưu cấu hình' : 'Tạo máy'}
+            <Button onClick={() => go(step - 1)} disabled={saving}>
+              Quay lại
+            </Button>
+            <Button onClick={() => setTested(true)} disabled={saving}>
+              {machine ? 'Kiểm tra kết nối' : 'Tự kiểm tra'}
+            </Button>
+            <Button type="primary" onClick={save} disabled={!tested} loading={saving}>
+              {machine ? 'Lưu cấu hình' : 'Hoàn tất lắp đặt'}
             </Button>
           </div>
         </div>

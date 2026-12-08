@@ -2,15 +2,23 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 import { createSeed } from '../datas/seed'
 import { SCHEMA_VERSION, STORAGE_KEY } from '../static/constants'
-import type { Db, Settings } from '../types/common'
-import type { MachineInput, MachineStatus, ShelfInput, SlotInput } from '../types/machine'
+import type { Db, Result, Settings } from '../types/common'
+import type {
+  MachineInput,
+  MachineStatus,
+  ShelfInput,
+  SlotInput,
+  TcnConfig,
+  TcnInstallation,
+} from '../types/machine'
 import type { Product, Category } from '../types/product'
 import type { StockLine } from '../types/inventory'
 import type { CardPolicy, Customer } from '../types/wallet'
 import type { PurchaseInput } from '../types/transaction'
 import { id } from '../utils/id'
-import { find, requireRule, whole } from '../utils/validation'
+import { DomainError, find, requireRule, whole } from '../utils/validation'
 import * as machines from '../services/machineService'
+import * as tcn from '../services/tcnService'
 import * as products from '../services/productService'
 import * as wallet from '../services/walletService'
 import * as alerts from '../services/alertService'
@@ -18,6 +26,16 @@ import { stockOperation } from '../services/inventoryService'
 import { refundOrder, simulatePurchase } from '../services/transactionService'
 import { transact } from '../services/mockDb'
 import type { Context } from '../services/mockDb'
+
+async function prepareTcnAction<T>(action: () => Promise<Result<T>>): Promise<Result<T>> {
+  try {
+    return await action()
+  } catch (error) {
+    if (error instanceof DomainError) return { ok: false, code: error.code, message: error.message }
+    throw error
+  }
+}
+
 function buildActions(read: () => Db, write: (db: Db) => void) {
   const run = <T>(fn: (db: Db, ctx: Context) => T) =>
     transact(
@@ -33,12 +51,76 @@ function buildActions(read: () => Db, write: (db: Db) => void) {
   return {
     createMachine: (input: MachineInput, shelves: ShelfInput[]) =>
       run((db, ctx) => machines.createMachine(db, ctx, input, shelves)),
+    installTcnMachine: (input: MachineInput, shelves: ShelfInput[], setup: TcnInstallation) =>
+      prepareTcnAction(async () => {
+        const password = await tcn.prepareTcnPassword(setup.password)
+        return run((db, ctx) => {
+          const machine = machines.createMachine(db, ctx, input, shelves)
+          tcn.saveTcnConfig(db, ctx, machine.id, { network: setup.network, clock: setup.clock })
+          tcn.storeTcnPassword(machine, ctx, password)
+          tcn.diagnoseTcn(db, ctx, machine.id)
+          return machine
+        })
+      }),
     updateMachine: (machineId: string, input: MachineInput, shelves?: ShelfInput[]) =>
-      run((db, ctx) => machines.updateMachine(db, ctx, machineId, input, shelves)),
+      run((db, ctx) => {
+        const machine = machines.updateMachine(db, ctx, machineId, input, shelves)
+        if (shelves && machine.tcn) {
+          const slotIds = new Set(
+            db.slots.filter((slot) => slot.machineId === machineId && !slot.retired).map((slot) => slot.id),
+          )
+          machine.tcn.unlockedSlots = machine.tcn.unlockedSlots.filter((slotId) => slotIds.has(slotId))
+        }
+        return machine
+      }),
     setMachineStatus: (machineId: string, status: MachineStatus) =>
-      run((db, ctx) => machines.setMachineStatus(db, ctx, machineId, status)),
+      run((db, ctx) => {
+        const connected = tcn.getTcnStatus(find(db.machines, machineId, 'máy')).connected
+        const machine = machines.setMachineStatus(db, ctx, machineId, status)
+        if (connected !== tcn.getTcnStatus(machine).connected) tcn.recordTcnConnection(machine, ctx)
+        return machine
+      }),
     setMachineActive: (machineId: string, active: boolean) =>
-      run((db) => Object.assign(find(db.machines, machineId, 'máy'), { active })),
+      run((db, ctx) => {
+        const machine = find(db.machines, machineId, 'máy')
+        const connected = tcn.getTcnStatus(machine).connected
+        machine.active = active
+        if (connected !== tcn.getTcnStatus(machine).connected) tcn.recordTcnConnection(machine, ctx)
+        return machine
+      }),
+    saveTcnConfig: (machineId: string, patch: Partial<TcnConfig>) =>
+      run((db, ctx) => tcn.saveTcnConfig(db, ctx, machineId, patch)),
+    recordTcnCash: (machineId: string, amount: number) =>
+      run((db, ctx) => tcn.recordTcnCash(db, ctx, machineId, amount)),
+    resetTcnCash: (machineId: string) => run((db, ctx) => tcn.resetTcnCash(db, ctx, machineId)),
+    unlockTcnMotor: (machineId: string, slotId: string) =>
+      run((db, ctx) => tcn.unlockTcnMotor(db, ctx, machineId, slotId)),
+    checkTcnMotor: (machineId: string, slotId: string) =>
+      run((db, ctx) => tcn.checkTcnMotor(db, ctx, machineId, slotId)),
+    diagnoseTcn: (machineId: string) => run((db, ctx) => tcn.diagnoseTcn(db, ctx, machineId)),
+    setTcnSupport: (machineId: string, active: boolean) =>
+      run((db, ctx) => tcn.setTcnSupport(db, ctx, machineId, active)),
+    clearTcnData: (machineId: string, source: 'ADMIN' | 'REMOTE') =>
+      run((db, ctx) => tcn.clearTcnData(db, ctx, machineId, source)),
+    setTcnRunning: (machineId: string, running: boolean) =>
+      run((db, ctx) => tcn.setTcnRunning(db, ctx, machineId, running)),
+    changeTcnPassword: (machineId: string, current: string, next: string) =>
+      prepareTcnAction(async () => {
+        const machine = find(read().machines, machineId, 'máy')
+        const original = tcn.getTcnState(machine).password
+        requireRule(await tcn.verifyTcnPassword(current, original), 'TCN_PIN', 'Mật khẩu hiện tại không đúng.')
+        requireRule(current !== next, 'TCN_PIN', 'Mật khẩu mới phải khác mật khẩu hiện tại.')
+        const password = await tcn.prepareTcnPassword(next)
+        return run((db, ctx) => {
+          const target = find(db.machines, machineId, 'máy')
+          requireRule(
+            tcn.getTcnState(target).password?.salt === original?.salt,
+            'TCN_PIN_CHANGED',
+            'Mật khẩu đã thay đổi. Nhập mật khẩu hiện tại và thử lại.',
+          )
+          tcn.storeTcnPassword(target, ctx, password)
+        })
+      }),
     updateSlot: (slotId: string, input: SlotInput) =>
       run((db, ctx) => machines.updateSlot(db, ctx, slotId, input)),
     assignProduct: (slotId: string, productId: string | null) =>
