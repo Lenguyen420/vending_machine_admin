@@ -5,6 +5,7 @@ import {
   CreditCardOutlined,
   DashboardOutlined,
   DatabaseOutlined,
+  PictureOutlined,
   SwapOutlined,
   TeamOutlined,
 } from '@ant-design/icons'
@@ -14,6 +15,7 @@ export const groups = [
     label: 'Vận hành',
     items: [
       { path: '/machines', label: 'Máy bán hàng', icon: AppstoreOutlined },
+      { path: '/advertising', label: 'Quảng cáo', icon: PictureOutlined },
       { path: '/products', label: 'Sản phẩm', icon: DatabaseOutlined },
       { path: '/inventory', label: 'Kho hàng', icon: DatabaseOutlined },
     ],

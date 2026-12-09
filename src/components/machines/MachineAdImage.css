@@ -1,0 +1,8 @@
+.machine-ad-image {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #eff4f8;
+}

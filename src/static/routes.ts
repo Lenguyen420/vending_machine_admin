@@ -20,5 +20,6 @@ export const routes = {
   alerts: '/alerts',
   maintenance: '/maintenance',
   reports: '/reports',
+  advertising: '/advertising',
   settings: '/settings',
 }

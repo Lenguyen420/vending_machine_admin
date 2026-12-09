@@ -9,6 +9,7 @@ import { money } from '../../utils/currency'
 import { dateTime } from '../../utils/date'
 import { LinkButton } from '../common/LinkButton'
 import { useAction } from '../common/ConfirmDialog'
+import { MachineAdvertising } from './MachineAdvertising'
 import { NumberField, TextField } from '../common/FormFields'
 import type { TcnOperationKey } from './TcnPanel'
 import { TcnClockFields, TcnNetworkFields } from './TcnSettingsFields'
@@ -332,32 +333,7 @@ export function TcnOperation({ operation, machine }: { operation: TcnOperationKe
         </Form>
       )
     case 'advertising':
-      return (
-        <div className="form-flow">
-          {state.adImage && (
-            <img
-              className="tcn-preview"
-              src={state.adImage}
-              alt="Ảnh quảng cáo trên máy"
-              referrerPolicy="no-referrer"
-            />
-          )}
-          <Form
-            layout="vertical"
-            initialValues={{ adImage: state.adImage }}
-            onFinish={({ adImage }) => save({ adImage: adImage?.trim() ?? '' })}
-          >
-            <Form.Item
-              name="adImage"
-              label="Đường dẫn ảnh quảng cáo"
-              extra="Dùng liên kết HTTPS. Để trống để gỡ ảnh."
-            >
-              <Input type="url" />
-            </Form.Item>
-            <SaveButton>Lưu ảnh quảng cáo</SaveButton>
-          </Form>
-        </div>
-      )
+      return <MachineAdvertising key={machineId} machine={machine} />
     case 'support':
       return (
         <div className="form-flow">

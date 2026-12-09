@@ -27,6 +27,7 @@ const pages = [
   { path: routes.alerts, Component: lazy(() => import('./pages/maintenance/AlertsPage')) },
   { path: routes.maintenance, Component: lazy(() => import('./pages/maintenance/MaintenancePage')) },
   { path: routes.reports, Component: lazy(() => import('./pages/reports/ReportsPage')) },
+  { path: routes.advertising, Component: lazy(() => import('./pages/machines/AdvertisingPage')) },
   { path: routes.settings, Component: lazy(() => import('./pages/settings/SettingsPage')) },
 ]
 export default function App() {
